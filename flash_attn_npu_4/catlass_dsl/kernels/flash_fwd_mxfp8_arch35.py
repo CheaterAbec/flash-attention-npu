@@ -93,11 +93,13 @@ def _mx_group_scale(maximum, previous, group: tla.Constexpr, inverses, ph0, ph1)
     encoded = power + 127
     if tla.const_expr(group % 2 == 1):
         joined = tla.bitwise_or(previous, tla.shift_left(encoded, 8))
-        words = joined.to(
+        # Sign-extend the packed 16 bits so the narrowing cannot saturate them.
+        signed_word = tla.shift_right(tla.shift_left(joined, 16), 16)
+        words = signed_word.to(
             tla.Int16,
             tla.params.CastParams(
                 sat_mode=tla.params.SatMode.SAT,
-                round_mode=tla.params.RoundMode.CAST_TRUNC,
+                round_mode=tla.params.RoundMode.CAST_NONE,
                 reg_slot=tla.params.RegSlot.ZERO,
             ),
         )
@@ -2578,9 +2580,9 @@ def _attention_mxfp8_pipeline(
         arena_l1, arena_l0a, arena_l0b, arena_l0c, arena_ub = arenas
     else:
         arena_l1 = tla.allocate(base_l1_bytes + 236544, tla.UInt8, tla.AddressSpace.l1, 512)
-        arena_l0a = tla.allocate(57344, tla.UInt8, tla.AddressSpace.l0a, 512)
-        arena_l0b = tla.allocate(49152, tla.UInt8, tla.AddressSpace.l0b, 512)
-        arena_l0c = tla.allocate(262144, tla.UInt8, tla.AddressSpace.l0c, 512)
+        arena_l0a = tla.allocate(57344, tla.UInt8, tla.AddressSpace.l0a, 1024)
+        arena_l0b = tla.allocate(49152, tla.UInt8, tla.AddressSpace.l0b, 1024)
+        arena_l0c = tla.allocate(262144, tla.UInt8, tla.AddressSpace.l0c, 1024)
         arena_ub = tla.allocate(
             252928
             if exact and not generic or inline_quantize is not None or 0 < len(aux_cache_meta) <= 4
@@ -2711,30 +2713,30 @@ def _attention_mxfp8_pipeline(
     dma = (
         channels[0]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("dma", tla.arch.MTE2, tla.arch.MTE1)
+        else tla.flag("dma", tla.pipes.MTE2, tla.pipes.MTE1)
     )
     load = (
         channels[1]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("load", tla.arch.MTE1, tla.arch.CUBE)
+        else tla.flag("load", tla.pipes.MTE1, tla.pipes.CUBE)
     )
     vdma = (
         channels[2]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("vdma", tla.arch.MTE2, tla.arch.MTE1)
+        else tla.flag("vdma", tla.pipes.MTE2, tla.pipes.MTE1)
     )
     vload = (
         channels[3]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("vload", tla.arch.MTE1, tla.arch.CUBE)
+        else tla.flag("vload", tla.pipes.MTE1, tla.pipes.CUBE)
     )
     ofree = (
         channels[4]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("ofree", tla.arch.FIX, tla.arch.CUBE)
+        else tla.flag("ofree", tla.pipes.FIX, tla.pipes.CUBE)
     )
     if tla.const_expr(exact):
-        ofree_second = tla.flag("exact_ofree_second", tla.arch.FIX, tla.arch.CUBE)
+        ofree_second = tla.flag("exact_ofree_second", tla.pipes.FIX, tla.pipes.CUBE)
         pvfree0 = tla.cross_flag("exact_pv_free0")
         pvfree1 = tla.cross_flag("exact_pv_free1")
         pvready0 = tla.cross_flag("exact_pv_ready0")
@@ -2745,104 +2747,104 @@ def _attention_mxfp8_pipeline(
     kfree0 = (
         channels[5]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("kfree0", tla.arch.CUBE, tla.arch.MTE1)
+        else tla.flag("kfree0", tla.pipes.CUBE, tla.pipes.MTE1)
     )
     kfree1 = (
         channels[6]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("kfree1", tla.arch.CUBE, tla.arch.MTE1)
+        else tla.flag("kfree1", tla.pipes.CUBE, tla.pipes.MTE1)
     )
     vfree = (
         channels[7]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("vfree", tla.arch.CUBE, tla.arch.MTE1)
+        else tla.flag("vfree", tla.pipes.CUBE, tla.pipes.MTE1)
     )
     vfree_second = (
         channels[8]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("vfree_second", tla.arch.CUBE, tla.arch.MTE1)
+        else tla.flag("vfree_second", tla.pipes.CUBE, tla.pipes.MTE1)
     )
     k1free0 = (
         channels[9]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("k1free0", tla.arch.MTE1, tla.arch.MTE2)
+        else tla.flag("k1free0", tla.pipes.MTE1, tla.pipes.MTE2)
     )
     k1free1 = (
         channels[10]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("k1free1", tla.arch.MTE1, tla.arch.MTE2)
+        else tla.flag("k1free1", tla.pipes.MTE1, tla.pipes.MTE2)
     )
     v1free0 = (
         channels[11]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("v1free0", tla.arch.MTE1, tla.arch.MTE2)
+        else tla.flag("v1free0", tla.pipes.MTE1, tla.pipes.MTE2)
     )
     v1free1 = (
         channels[12]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("v1free1", tla.arch.MTE1, tla.arch.MTE2)
+        else tla.flag("v1free1", tla.pipes.MTE1, tla.pipes.MTE2)
     )
     vshortfree = (
         channels[13]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("vshortfree", tla.arch.MTE1, tla.arch.MTE2)
+        else tla.flag("vshortfree", tla.pipes.MTE1, tla.pipes.MTE2)
     )
     k1free2 = (
         channels[14]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("k1free2", tla.arch.MTE1, tla.arch.MTE2)
+        else tla.flag("k1free2", tla.pipes.MTE1, tla.pipes.MTE2)
     )
     k1free3 = (
         channels[15]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("k1free3", tla.arch.MTE1, tla.arch.MTE2)
+        else tla.flag("k1free3", tla.pipes.MTE1, tla.pipes.MTE2)
     )
     if tla.const_expr(exact):
-        exact_aux_free = tla.flag("exact_aux_free", tla.arch.VECTOR, tla.arch.MTE2)
+        exact_aux_free = tla.flag("exact_aux_free", tla.pipes.VECTOR, tla.pipes.MTE2)
     aux_ready = (
         channels[16]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("aux_ready", tla.arch.MTE2, tla.arch.VECTOR)
+        else tla.flag("aux_ready", tla.pipes.MTE2, tla.pipes.VECTOR)
     )
     aux_cleared = (
         channels[17]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("aux_cleared", tla.arch.VECTOR, tla.arch.MTE2)
+        else tla.flag("aux_cleared", tla.pipes.VECTOR, tla.pipes.MTE2)
     )
     mask_done = (
         channels[18]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("mask_done", tla.arch.VECTOR, tla.arch.SCALAR)
+        else tla.flag("mask_done", tla.pipes.VECTOR, tla.pipes.SCALAR)
     )
     vstore = (
         channels[19]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("vstore", tla.arch.VECTOR, tla.arch.MTE3)
+        else tla.flag("vstore", tla.pipes.VECTOR, tla.pipes.MTE3)
     )
     stored = (
         channels[20]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("stored", tla.arch.MTE3, tla.arch.VECTOR)
+        else tla.flag("stored", tla.pipes.MTE3, tla.pipes.VECTOR)
     )
     ppfree0 = (
         channels[21]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("ppfree0", tla.arch.MTE3, tla.arch.VECTOR)
+        else tla.flag("ppfree0", tla.pipes.MTE3, tla.pipes.VECTOR)
     )
     ppfree1 = (
         channels[22]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("ppfree1", tla.arch.MTE3, tla.arch.VECTOR)
+        else tla.flag("ppfree1", tla.pipes.MTE3, tla.pipes.VECTOR)
     )
     yfree0 = (
         channels[23]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("yfree0", tla.arch.MTE3, tla.arch.VECTOR)
+        else tla.flag("yfree0", tla.pipes.MTE3, tla.pipes.VECTOR)
     )
     yfree1 = (
         channels[24]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("yfree1", tla.arch.MTE3, tla.arch.VECTOR)
+        else tla.flag("yfree1", tla.pipes.MTE3, tla.pipes.VECTOR)
     )
     sr = channels[25] if tla.const_expr(len(channels) > 0) else tla.cross_flag("score_ready")
     sr_second = (
@@ -2857,12 +2859,12 @@ def _attention_mxfp8_pipeline(
     inverse_ready = (
         channels[31]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("inverse_ready", tla.arch.MTE1, tla.arch.FIX)
+        else tla.flag("inverse_ready", tla.pipes.MTE1, tla.pipes.FIX)
     )
     pv_finished = (
         channels[32]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("pv_finished", tla.arch.CUBE, tla.arch.FIX)
+        else tla.flag("pv_finished", tla.pipes.CUBE, tla.pipes.FIX)
     )
     denominator_ptr = tla.recast_ptr(
         arena_ub + (69632 if compact_aux else 116736), dtype=tla.Float32
@@ -2968,17 +2970,17 @@ def _attention_mxfp8_pipeline(
                 mx_zero_ub(pp + pp_stride + 4096, 4096)
         _mx_slot(None, (ppfree0, ppfree1, yfree0, yfree1), None, False)
         if tla.const_expr(post_quant):
-            tla.cross_core_set_flag(padready, tla.arch.MTE3)
-        tla.cross_core_set_flag(sr, tla.arch.VECTOR)
-        tla.cross_core_set_flag(sr_second, tla.arch.VECTOR)
+            tla.cross_core_set_flag(padready, tla.pipes.MTE3)
+        tla.cross_core_set_flag(sr, tla.pipes.VECTOR)
+        tla.cross_core_set_flag(sr_second, tla.pipes.VECTOR)
         if tla.const_expr(exact):
             tla.set_flag(exact_aux_free)
-            tla.cross_core_set_flag(pvfree0, tla.arch.VECTOR)
-            tla.cross_core_set_flag(pvfree1, tla.arch.VECTOR)
+            tla.cross_core_set_flag(pvfree0, tla.pipes.VECTOR)
+            tla.cross_core_set_flag(pvfree1, tla.pipes.VECTOR)
     with tla.cube():
         if tla.const_expr(post_quant):
             if tla.const_expr(ragged or paired_heads):
-                tla.cross_core_wait_flag(padready, tla.arch.MTE2)
+                tla.cross_core_wait_flag(padready, tla.pipes.MTE2)
         else:
             if tla.const_expr(ragged):
                 _mx_fill_scales(
@@ -3011,12 +3013,12 @@ def _attention_mxfp8_pipeline(
     q1free = (
         channels[33]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("q1free", tla.arch.MTE1, tla.arch.MTE2)
+        else tla.flag("q1free", tla.pipes.MTE1, tla.pipes.MTE2)
     )
     qfree = (
         channels[34]
         if tla.const_expr(len(channels) > 0)
-        else tla.flag("qfree", tla.arch.CUBE, tla.arch.MTE1)
+        else tla.flag("qfree", tla.pipes.CUBE, tla.pipes.MTE1)
     )
     with tla.cube():
         tla.set_flag(q1free)
@@ -3516,7 +3518,7 @@ def _attention_mxfp8_pipeline(
                 read_ps1 = tla.make_tensor_like(chosen_ps1p, ps1, tla.arch.nNMxScale)
                 if tla.const_expr(post_quant and (not ragged) and (not paired_heads)):
                     if pi == 0:
-                        tla.cross_core_wait_flag(padready, tla.arch.MTE1)
+                        tla.cross_core_wait_flag(padready, tla.pipes.MTE1)
                 tla.copy(
                     pv_v0,
                     tla.get_tile(read_v1, tla.make_coord(vhead * dim, 0), tla.make_shape(pv_m, bn)),
@@ -3527,7 +3529,7 @@ def _attention_mxfp8_pipeline(
                 _mx_slot(
                     vslot, (v1free0, v1free1, vshortfree)[: 3 if paired_heads else 2], None, False
                 )
-                tla.cross_core_wait_flag(psready, tla.arch.MTE1)
+                tla.cross_core_wait_flag(psready, tla.pipes.MTE1)
                 if tla.const_expr(exact):
                     tla.copy(pv_p0, read_p1, scale=read_ps1)
                 else:
@@ -3538,7 +3540,7 @@ def _attention_mxfp8_pipeline(
                     if tla.const_expr(not post_quant):
                         if ptile == max(1, pcount) - 1:
                             tla.set_flag(inverse_ready)
-                tla.cross_core_set_flag(pfree, tla.arch.MTE1)
+                tla.cross_core_set_flag(pfree, tla.pipes.MTE1)
                 tla.set_flag(vload)
                 tla.wait_flag(vload)
                 if tla.const_expr(not exact):
@@ -3566,7 +3568,7 @@ def _attention_mxfp8_pipeline(
                     tla.mmad_mx(exact_o0, pv_v0, pv_p0, init_c=True, unit_flag=3)
                     _mx_slot(pi % 2, (vfree, vfree_second), None, False)
             if qordinal < task_count:
-                _mx_slot(step % 2, (sr, sr_second), tla.arch.FIX, True)
+                _mx_slot(step % 2, (sr, sr_second), tla.pipes.FIX, True)
                 if tla.const_expr(exact):
                     exact_su = tla.make_tensor(
                         sp + step % 2 * score_stride,
@@ -3578,10 +3580,10 @@ def _attention_mxfp8_pipeline(
                     tla.copy(exact_su, exact_sc, exact_split)
                 else:
                     mx_score_unit(sp + step % 2 * score_stride, s0p + step % 2 * bm * bn, scale)
-                _mx_slot(step % 2, (sr, sr_second), tla.arch.FIX, False)
+                _mx_slot(step % 2, (sr, sr_second), tla.pipes.FIX, False)
             if pi >= 0:
                 if tla.const_expr(exact):
-                    _mx_slot(pi % 2, (pvfree0, pvfree1), tla.arch.FIX, True)
+                    _mx_slot(pi % 2, (pvfree0, pvfree1), tla.pipes.FIX, True)
                     exact_pvu = tla.make_tensor(
                         op + pi % 2 * 8192,
                         tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)),
@@ -3590,10 +3592,10 @@ def _attention_mxfp8_pipeline(
                     tla.copy(exact_pvu, exact_pvc, exact_split)
                     if pi % 2 == 0:
                         tla.set_flag(ofree)
-                        tla.cross_core_set_flag(pvready0, tla.arch.FIX)
+                        tla.cross_core_set_flag(pvready0, tla.pipes.FIX)
                     else:
                         tla.set_flag(ofree_second)
-                        tla.cross_core_set_flag(pvready1, tla.arch.FIX)
+                        tla.cross_core_set_flag(pvready1, tla.pipes.FIX)
                 elif ptile == max(1, pcount) - 1:
                     if tla.const_expr(post_quant):
                         tla.wait_flag(pv_finished)
@@ -3602,8 +3604,8 @@ def _attention_mxfp8_pipeline(
                             tla.get_tile(o0, tla.make_coord(128, 0), tla.make_shape(32, 128)),
                             params=split_o,
                         )
-                        tla.cross_core_set_flag(denominator_ready, tla.arch.FIX)
-                        tla.cross_core_wait_flag(inverse_written, tla.arch.FIX)
+                        tla.cross_core_set_flag(denominator_ready, tla.pipes.FIX)
+                        tla.cross_core_wait_flag(inverse_written, tla.pipes.FIX)
                         mx_output_normalized(
                             out.ptr + pqbase,
                             o0p,
@@ -3910,7 +3912,7 @@ def _attention_mxfp8_pipeline(
                             )
                         tla.set_flag(mask_done)
                         tla.wait_flag(mask_done)
-                _mx_slot(step % 2, (sr, sr_second), tla.arch.VECTOR, True)
+                _mx_slot(step % 2, (sr, sr_second), tla.pipes.VECTOR, True)
                 _mx_slot(step % 2, (ppfree0, ppfree1), None, True)
                 if tla.const_expr(exact):
                     if tla.const_expr(features.periodic_prefix):
@@ -4241,9 +4243,9 @@ def _attention_mxfp8_pipeline(
                                 min(64, max(0, rows - sub * 64)),
                                 tla.Int32(bounded_quantize),
                             )
-                _mx_slot(step % 2, (sr, sr_second), tla.arch.VECTOR, False)
+                _mx_slot(step % 2, (sr, sr_second), tla.pipes.VECTOR, False)
             if pi >= 0:
-                tla.cross_core_wait_flag(pfree, tla.arch.MTE3)
+                tla.cross_core_wait_flag(pfree, tla.pipes.MTE3)
             if qordinal < task_count:
                 tla.set_flag(vstore)
                 tla.wait_flag(vstore)
@@ -4267,10 +4269,10 @@ def _attention_mxfp8_pipeline(
                                 512,
                             )
                 _mx_slot(step % 2, (ppfree0, ppfree1), None, False)
-                tla.cross_core_set_flag(psready, tla.arch.MTE3)
+                tla.cross_core_set_flag(psready, tla.pipes.MTE3)
             if pi >= 0:
                 if tla.const_expr(exact):
-                    _mx_slot(pi % 2, (pvready0, pvready1), tla.arch.VECTOR, True)
+                    _mx_slot(pi % 2, (pvready0, pvready1), tla.pipes.VECTOR, True)
                 if ptile == max(1, pcount) - 1:
                     if tla.const_expr(exact):
                         _mx_slot(0 if generic else pi % 2, (yfree0, yfree1), None, True)
@@ -4300,7 +4302,7 @@ def _attention_mxfp8_pipeline(
                         _mx_slot(0 if generic else pi % 2, (yfree0, yfree1), None, False)
                     elif ptile == max(1, pcount) - 1:
                         if tla.const_expr(post_quant):
-                            tla.cross_core_wait_flag(denominator_ready, tla.arch.VECTOR)
+                            tla.cross_core_wait_flag(denominator_ready, tla.pipes.VECTOR)
                             short_statistics(
                                 ap,
                                 pmp,
@@ -4321,7 +4323,7 @@ def _attention_mxfp8_pipeline(
                                 arena_ub + inverse_ub_offset + pordinal % ring * 512,
                                 512,
                             )
-                            tla.cross_core_set_flag(inverse_written, tla.arch.MTE3)
+                            tla.cross_core_set_flag(inverse_written, tla.pipes.MTE3)
                         current_eu = tla.make_tensor(
                             np + pordinal % ring * half,
                             tla.make_layout(tla.make_shape(half), tla.make_stride(1)),
@@ -4349,7 +4351,7 @@ def _attention_mxfp8_pipeline(
                 elif tla.const_expr(exact):
                     _mx_exact_accumulate(ap, op + pi % 2 * 8192, np + pi % ring * half, ptile == 0)
                 if tla.const_expr(exact):
-                    _mx_slot(pi % 2, (pvfree0, pvfree1), tla.arch.VECTOR, False)
+                    _mx_slot(pi % 2, (pvfree0, pvfree1), tla.pipes.VECTOR, False)
         if qordinal < task_count:
             qtile += 1
             if qtile == max(1, qcount):
@@ -4365,15 +4367,15 @@ def _attention_mxfp8_pipeline(
         _mx_slot(None, (qfree, q1free, ofree), None, True)
         if tla.const_expr(exact):
             tla.wait_flag(ofree_second)
-            tla.cross_core_wait_flag(pvfree0, tla.arch.FIX)
-            tla.cross_core_wait_flag(pvfree1, tla.arch.FIX)
+            tla.cross_core_wait_flag(pvfree0, tla.pipes.FIX)
+            tla.cross_core_wait_flag(pvfree1, tla.pipes.FIX)
         _mx_slot(None, (kfree0, kfree1, vfree, vfree_second, k1free0, k1free1), None, True)
         if tla.const_expr(paired_heads):
             tla.wait_flag(k1free2)
             tla.wait_flag(k1free3)
         _mx_slot(None, (v1free0, v1free1, vshortfree), None, True)
-        tla.cross_core_wait_flag(sr, tla.arch.FIX)
-        tla.cross_core_wait_flag(sr_second, tla.arch.FIX)
+        tla.cross_core_wait_flag(sr, tla.pipes.FIX)
+        tla.cross_core_wait_flag(sr_second, tla.pipes.FIX)
     with tla.vector():
         if tla.const_expr(exact):
             tla.wait_flag(exact_aux_free)
@@ -4396,13 +4398,13 @@ def _attention_mxfp8_pipeline(
         with tla.vector():
             tla.set_flag(stored)
             tla.wait_flag(stored)
-            tla.cross_core_set_flag(repair_done, tla.arch.MTE3)
-            tla.cross_core_wait_flag(repair_go, tla.arch.SCALAR)
+            tla.cross_core_set_flag(repair_done, tla.pipes.MTE3)
+            tla.cross_core_wait_flag(repair_go, tla.pipes.SCALAR)
             if tla.const_expr(not dense or any(varlen)):
                 _mx_refresh_guard(v_scale_offsets.ptr)
         with tla.cube():
-            tla.cross_core_wait_flag(repair_done, tla.arch.SCALAR)
-            tla.cross_core_set_flag(repair_go, tla.arch.SCALAR)
+            tla.cross_core_wait_flag(repair_done, tla.pipes.SCALAR)
+            tla.cross_core_set_flag(repair_go, tla.pipes.SCALAR)
             if tla.const_expr(not dense or any(varlen)):
                 _mx_refresh_guard(v_scale_offsets.ptr)
         repair_needed = tla.Int32(
@@ -5136,7 +5138,7 @@ def _mx_query_window_bounds(radius, scratch, qstart, kstart, rows, cols, checked
     word = tla.recast_ptr(scratch, dtype=tla.Int32)
     _mx_radius_max(word, radius, rows)
     ready = tla.flag(
-        "exact_radius_full" if checked else "exact_radius_tail", tla.arch.VECTOR, tla.arch.SCALAR
+        "exact_radius_full" if checked else "exact_radius_tail", tla.pipes.VECTOR, tla.pipes.SCALAR
     )
     tla.set_flag(ready)
     tla.wait_flag(ready)
@@ -5488,8 +5490,8 @@ def _mx_common_label_bounds(inv, safe, rows, checked: tla.Constexpr):
     _mx_common_label_interval(tla.recast_ptr(inv, dtype=tla.Int32), word, rows)
     ready = tla.flag(
         "exact_labels_common_full" if checked else "exact_labels_common_tail",
-        tla.arch.VECTOR,
-        tla.arch.SCALAR,
+        tla.pipes.VECTOR,
+        tla.pipes.SCALAR,
     )
     tla.set_flag(ready)
     tla.wait_flag(ready)
@@ -5525,8 +5527,8 @@ def _mx_reused_label_bounds(q, k, cache, rows, cols, checked: tla.Constexpr, reu
         _mx_label_ranges(q, k, cache, cache + 128, rows, cols)
         ready = tla.flag(
             "label_bounds_reused_full" if checked else "label_bounds_reused_tail",
-            tla.arch.VECTOR,
-            tla.arch.SCALAR,
+            tla.pipes.VECTOR,
+            tla.pipes.SCALAR,
         )
         tla.set_flag(ready)
         tla.wait_flag(ready)
@@ -5538,7 +5540,7 @@ def _mx_reused_label_bounds(q, k, cache, rows, cols, checked: tla.Constexpr, reu
 def _mx_reused_label_halves(q, k, cache, reuse):
     if not reuse:
         mx_label_probe(q, k, cache, tla.Int32(1))
-        ready = tla.flag("label_halves_reused", tla.arch.VECTOR, tla.arch.SCALAR)
+        ready = tla.flag("label_halves_reused", tla.pipes.VECTOR, tla.pipes.SCALAR)
         tla.set_flag(ready)
         tla.wait_flag(ready)
     state = tla.make_tensor(cache, tla.make_layout(tla.make_shape(64), tla.make_stride(1)))
@@ -6179,7 +6181,7 @@ def _mx_exact_finish(
     streaming: tla.Constexpr = False,
 ):
     _mx_exact_finish_vf(acc, pv, alpha, mp, lp, bad, scratch, ep, tla.Int32(first))
-    ready = tla.flag("exact_finish_ready", tla.arch.VECTOR, tla.arch.MTE3)
+    ready = tla.flag("exact_finish_ready", tla.pipes.VECTOR, tla.pipes.MTE3)
     tla.set_flag(ready)
     tla.wait_flag(ready)
     if rows > 0:
@@ -6258,6 +6260,11 @@ def flash_fwd_mxfp8_kernel(
     inline_quantize: tla.Constexpr = None,
     post_quant: tla.Constexpr = False,
 ):
+    with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API)
+        )
+
     repair_aux = _mx_repair_aux(aux_cache_meta)
     repair_needed, arenas, channels = _attention_mxfp8_pipeline(
         q,

@@ -32,7 +32,7 @@ FlashAttention 通过分块计算和内存感知算法提升训练和推理效�
 python -m pip install "setuptools>=70.1" packaging
 ```
 
-FA4 的原生 Flex 后端要求 ascend-catlass-dsl >=2.1，仅在使用 DSL 时校验，普通 FA4 导入和 attention 调用不依赖 CATLASS DSL。
+FA4 的原生 Flex 后端依赖 `ascend-catlass>=2.3`，可通过 `flash-attn-npu[catlass]` 安装。依赖检查在使用 DSL 时进行。
 
 - 设置 CANN 环境变量
 ```bash

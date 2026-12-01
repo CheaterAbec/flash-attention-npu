@@ -32,7 +32,7 @@ FlashAttention significantly improves training and inference efficiency for mode
 python -m pip install "setuptools>=70.1" packaging
 ```
 
-FA4 Flex attention requires ascend-catlass-dsl >=2.1 only when the native DSL backend is used.
+The FA4 Flex backend requires `ascend-catlass>=2.3`, available through the `flash-attn-npu[catlass]` extra.
 
 - CANN environment variables
 ```bash

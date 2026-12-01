@@ -84,7 +84,8 @@ class _TensorBinding:
 def _prepared_tensor_binding():
     import catlass
 
-    return catlass.__version__.split(".")[:2] == ["2", "2"]
+    # CATLASS 2.3 accepts schema-v4 launch descriptor providers.
+    return catlass.__version__.split(".")[:2] == ["2", "3"]
 
 
 def _tensor(t, shape=None, *, logical=False, fp8=False):
@@ -94,9 +95,7 @@ def _tensor(t, shape=None, *, logical=False, fp8=False):
     shape = (1,) if pointer else shape or (t.numel(),)
     if _prepared_tensor_binding():
         return _TensorBinding(t, shape)
-    # Older CATLASS releases expose a different descriptor-provider protocol.
-    # Let that backend construct its native binding; compilation still uses
-    # the same dynamic layouts and the process-local specialization cache.
+    # Use the backend's native binding for other descriptor-provider versions.
     tla = _tla()
     raw = t.detach()
     if fp8:

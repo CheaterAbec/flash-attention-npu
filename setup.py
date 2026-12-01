@@ -958,4 +958,5 @@ setup(
         "torch",
         "torch_npu",
     ],
+    extras_require={"catlass": ["ascend-catlass>=2.3"]},
 )

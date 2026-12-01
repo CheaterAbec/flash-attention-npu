@@ -17,7 +17,7 @@ _RUNTIME_CHECKED = False
 _BACKEND_READY = False
 
 _INSTALL = (
-    " Install matching PyTorch/torch_npu and ascend-catlass-dsl>=2.1 wheels "
+    " Install matching PyTorch/torch_npu and ascend-catlass>=2.3 "
     "for Python 3.10–3.13, then source the CANN environment. "
     "See flash_attn_npu_4/catlass_dsl/README.md for installation commands."
 )
@@ -71,18 +71,16 @@ def check_runtime():
             f"FA4 requires matching PyTorch/torch_npu major.minor versions; "
             f"found torch {torch_version} and torch_npu {npu_version}." + _INSTALL
         )
-    catlass_release, catlass_version = _release("ascend-catlass-dsl")
-    if catlass_release < (2, 1):
+    catlass_release, catlass_version = _release("ascend-catlass")
+    if catlass_release < (2, 3):
         raise ImportError(
-            f"FA4 requires ascend-catlass-dsl>=2.1; found {catlass_version}." + _INSTALL
+            f"FA4 requires ascend-catlass>=2.3; found {catlass_version}." + _INSTALL
         )
     try:
         importlib.import_module("catlass.tla")
     except (ImportError, OSError, RuntimeError) as exc:
         raise ImportError(
-            "FA4 cannot import catlass.tla. Install a built ascend-catlass-dsl>=2.1 "
-            "package and source the matching CANN environment. "
-            "See flash_attn_npu_4/catlass_dsl/README.md."
+            "FA4 cannot import catlass.tla." + _INSTALL
         ) from exc
     try:
         importlib.import_module("torch_npu")

@@ -860,9 +860,12 @@ def _probability_probe(
     ph1 = tla.make_tensor(tla.recast_ptr(s + 32, dtype=tla.Int16), scale_layout)
     iv = tla.allocate(256, tla.Float32, tla.AddressSpace.ub, 256)
     inverses = tla.make_tensor(iv, tla.make_layout(tla.make_shape(4, 64), tla.make_stride(64, 1)))
-    ready = tla.flag("probe_ready", tla.arch.MTE2, tla.arch.VECTOR)
-    stored = tla.flag("probe_stored", tla.arch.VECTOR, tla.arch.MTE3)
+    ready = tla.flag("probe_ready", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("probe_stored", tla.pipes.VECTOR, tla.pipes.MTE3)
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API)
+        )
         tla.copy(pt, tla.make_tensor(source.ptr, matrix))
         tla.set_flag(ready)
         tla.wait_flag(ready)

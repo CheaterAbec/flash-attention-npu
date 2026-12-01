@@ -2,6 +2,9 @@
 
 Run these examples in order in a Python file on Ascend 950. Later examples reuse the imports, callbacks, and tensors defined earlier.
 
+Install CATLASS 2.3 or newer with `python -m pip install "ascend-catlass>=2.3"`.
+Source the matching CANN environment before running the examples.
+
 ## Fixed-length attention with a custom mask
 
 ```python
@@ -198,7 +201,7 @@ Different sequence lengths reuse a cached kernel when the compilation
 specialization remains the same; changes to alignment, layout, callbacks,
 or execution strategy can require another compilation.
 
-To reuse compiled kernels across processes with CATLASS 2.2, set these
+To reuse compiled kernels across processes with CATLASS 2.3, set these
 variables before importing FA4:
 
 ```bash

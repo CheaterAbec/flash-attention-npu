@@ -19,7 +19,7 @@ from pathlib import Path
 import sys
 import types
 
-ABI_VERSION = 1
+ABI_VERSION = 2
 
 
 def file_digest(path):
@@ -142,15 +142,16 @@ def source_fingerprint():
     from catlass.bc_compile import get_bc_paths
     from catlass.compiler_bridge import resolve_bridge_extension_path
 
-    versions = {}
-    for name in ("ascend-catlass-dsl", "torch", "torch_npu"):
-        versions[name] = importlib.metadata.version(name)
-    if versions["ascend-catlass-dsl"].split(".")[:2] != ["2", "2"] or not hasattr(
+    if catlass.__version__.split(".")[:2] != ["2", "3"] or not hasattr(
         execution, "_new_jit_compiled_function"
     ):
         raise RuntimeError(
-            "persistent attention cache requires the CATLASS 2.2 prepared-executor API"
+            "persistent attention cache requires the CATLASS 2.3 prepared-executor API"
         )
+    versions = {
+        name: importlib.metadata.version(name)
+        for name in ("ascend-catlass", "torch", "torch_npu")
+    }
     sources = []
     for root in (Path(__file__).parent, Path(catlass.__file__).parent):
         for path in sorted(root.rglob("*.py")):
@@ -203,7 +204,12 @@ def export_function(fn, directory):
     from catlass.compiler_bridge import kernel_abi_to_dict
 
     module, artifacts = fn.jit_module, fn.artifacts
-    if module.uses_scalar_print or module.uses_tensor_print:
+    print_config = module.print_config
+    if (
+        print_config.uses_scalar_print
+        or print_config.uses_tensor_print
+        or print_config.simt_print_formats is not None
+    ):
         raise TypeError("debug-print kernels use the backend's own artifact cache")
     # Include transitive C++/system headers discovered by the real compiler.
     # Hash contents even where CATLASS itself records only size/mtime.
@@ -231,11 +237,14 @@ def export_function(fn, directory):
     metadata = {
         field.name: getattr(module, field.name)
         for field in fields(module)
-        if field.name not in ("kernel_binary_path", "execution_args", "print_metadata")
+        if field.name not in ("kernel_binary_path", "execution_args", "print_config")
     }
     metadata.update(
         version=ABI_VERSION,
         backend_key=artifacts.cache_key,
+        print_config=dict(
+            mixed_core=print_config.mixed_core, aiv_subblock_count=print_config.aiv_subblock_count
+        ),
         guarded_fallback=getattr(fn, "_attention_guarded_fallback", False),
         dependencies={path: file_digest(path) for path in dependencies},
         abi=kernel_abi_to_dict(module.execution_args.kernel_abi),
@@ -258,6 +267,7 @@ def load_function(directory):
         JitModule,
     )
     from catlass.base_dsl.runtime.argument_binding import RuntimeArgumentTree, RuntimeLeafBinding
+    from catlass.base_dsl.runtime.print_config import _PrintLaunchConfig
     from catlass.compiler_bridge import kernel_abi_from_dict
     from catlass.execution import _prepare_abi_packer
 
@@ -285,6 +295,7 @@ def load_function(directory):
     )
     abi = kernel_abi_from_dict(metadata.pop("abi"))
     backend_key = metadata.pop("backend_key")
+    print_config = _PrintLaunchConfig(**metadata.pop("print_config"))
     guarded_fallback = metadata.pop("guarded_fallback", False)
     execution_args = ExecutionArgs(
         kernel_abi=abi,
@@ -294,7 +305,7 @@ def load_function(directory):
     module = JitModule(
         kernel_binary_path=directory / "kernel.o",
         execution_args=execution_args,
-        print_metadata=None,
+        print_config=print_config,
         **metadata,
     )
     artifacts = JitFunctionArtifacts(
